@@ -61,3 +61,17 @@ def test_websocket_control_flow():
 
         ws.send_json({"type": "ping"})
         assert ws.receive_json() == {"type": "pong"}
+
+
+def test_screen_snapshot_and_abs_click():
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "click_abs", "rx": 0.25, "ry": 0.75, "button": "left", "count": 1})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+
+    snap = client.get("/api/screen/snapshot?width=640&quality=50")
+    assert snap.status_code == 200
+    assert snap.headers["content-type"] == "image/jpeg"
+    assert snap.content[:2] == b"\xff\xd8"  # Valid JPEG header
+

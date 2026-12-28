@@ -158,12 +158,19 @@
   }
 
   // Tab switching
+  let currentTab = "remote";
   $$(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.tab;
+      currentTab = target;
       $$(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
       $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${target}`));
       if (target === "apps") wsSend({ type: "sync" });
+      if (target === "screen") {
+        startScreenStream();
+      } else {
+        stopScreenStream();
+      }
     });
   });
 
@@ -228,6 +235,190 @@
 
   $("#btn-quit-front").addEventListener("click", quitFrontmost);
   $("#btn-quit-front-2").addEventListener("click", quitFrontmost);
+  $("#btn-quit-front-3").addEventListener("click", quitFrontmost);
+
+  // Live Desktop Screen Preview
+  const screenImg = $("#screen-img");
+  const screenStage = $("#screen-stage");
+  const screenOverlay = $("#screen-overlay");
+  const screenRipple = $("#screen-ripple");
+  const screenCfg = {
+    streaming: false,
+    paused: false,
+    button: "left",
+    hd: false,
+    lastTapTime: 0,
+    lastTapX: 0,
+    lastTapY: 0,
+    twoFingerY: 0,
+    twoFingerX: 0,
+    isTwoFinger: false,
+  };
+
+  function screenStreamUrl() {
+    const fps = screenCfg.hd ? 5 : 8;
+    const width = screenCfg.hd ? 1440 : 960;
+    const quality = screenCfg.hd ? 68 : 55;
+    const pinPart = state.pin ? `&pin=${encodeURIComponent(state.pin)}` : "";
+    return `/api/screen/stream?fps=${fps}&width=${width}&quality=${quality}${pinPart}&_t=${Date.now()}`;
+  }
+
+  function startScreenStream() {
+    if (screenCfg.paused) return;
+    screenCfg.streaming = true;
+    screenOverlay.textContent = "正在连接桌面画面…";
+    screenOverlay.classList.remove("hidden");
+    screenImg.src = screenStreamUrl();
+  }
+
+  function stopScreenStream() {
+    screenCfg.streaming = false;
+    screenImg.removeAttribute("src");
+  }
+
+  screenImg.addEventListener("load", () => {
+    if (screenCfg.streaming) screenOverlay.classList.add("hidden");
+  });
+
+  screenImg.addEventListener("error", () => {
+    if (!screenCfg.streaming) return;
+    screenOverlay.textContent = "画面加载失败，点击暂停/恢复重试";
+    screenOverlay.classList.remove("hidden");
+  });
+
+  $("#btn-screen-left").addEventListener("click", () => {
+    screenCfg.button = "left";
+    $("#btn-screen-left").classList.add("active");
+    $("#btn-screen-right").classList.remove("active");
+  });
+
+  $("#btn-screen-right").addEventListener("click", () => {
+    screenCfg.button = "right";
+    $("#btn-screen-right").classList.add("active");
+    $("#btn-screen-left").classList.remove("active");
+  });
+
+  $("#btn-screen-quality").addEventListener("click", () => {
+    screenCfg.hd = !screenCfg.hd;
+    $("#btn-screen-quality").textContent = screenCfg.hd ? "画质: 高清" : "画质: 流畅";
+    if (currentTab === "screen" && !screenCfg.paused) {
+      startScreenStream();
+    }
+  });
+
+  $("#btn-screen-toggle").addEventListener("click", () => {
+    screenCfg.paused = !screenCfg.paused;
+    $("#btn-screen-toggle").textContent = screenCfg.paused ? "▶ 恢复" : "⏸ 暂停";
+    if (screenCfg.paused) {
+      stopScreenStream();
+      screenOverlay.textContent = "画面已暂停";
+      screenOverlay.classList.remove("hidden");
+    } else {
+      startScreenStream();
+    }
+  });
+
+  function showScreenRipple(clientX, clientY) {
+    const stRect = screenStage.getBoundingClientRect();
+    screenRipple.style.left = `${clientX - stRect.left}px`;
+    screenRipple.style.top = `${clientY - stRect.top}px`;
+    screenRipple.classList.remove("pop");
+    screenRipple.classList.add("show");
+    requestAnimationFrame(() => {
+      screenRipple.classList.remove("show");
+      screenRipple.classList.add("pop");
+    });
+  }
+
+  function mapClientToScreen(clientX, clientY) {
+    const rect = screenImg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return null;
+    }
+    return {
+      rx: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      ry: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
+  }
+
+  function handleScreenTap(clientX, clientY) {
+    const pos = mapClientToScreen(clientX, clientY);
+    if (!pos) return;
+    haptic();
+    showScreenRipple(clientX, clientY);
+    const now = performance.now();
+    const isDouble =
+      screenCfg.button === "left" &&
+      now - screenCfg.lastTapTime < 300 &&
+      Math.hypot(clientX - screenCfg.lastTapX, clientY - screenCfg.lastTapY) < 28;
+
+    screenCfg.lastTapTime = isDouble ? 0 : now;
+    screenCfg.lastTapX = clientX;
+    screenCfg.lastTapY = clientY;
+
+    wsSend({
+      type: "click_abs",
+      rx: pos.rx,
+      ry: pos.ry,
+      button: screenCfg.button,
+      count: isDouble ? 2 : 1,
+    });
+  }
+
+  let screenTouchStartX = 0;
+  let screenTouchStartY = 0;
+  let screenTouchMoved = 0;
+
+  screenStage.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) {
+      screenCfg.isTwoFinger = false;
+      screenTouchStartX = e.touches[0].clientX;
+      screenTouchStartY = e.touches[0].clientY;
+      screenTouchMoved = 0;
+    } else if (e.touches.length >= 2) {
+      e.preventDefault();
+      screenCfg.isTwoFinger = true;
+      screenCfg.twoFingerX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      screenCfg.twoFingerY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    }
+  }, { passive: false });
+
+  screenStage.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 1 && !screenCfg.isTwoFinger) {
+      const dx = e.touches[0].clientX - screenTouchStartX;
+      const dy = e.touches[0].clientY - screenTouchStartY;
+      screenTouchMoved = Math.max(screenTouchMoved, Math.hypot(dx, dy));
+    } else if (e.touches.length >= 2) {
+      e.preventDefault();
+      const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const dx = (cx - screenCfg.twoFingerX) * state.scrollSpeed * 1.4;
+      const dy = (cy - screenCfg.twoFingerY) * state.scrollSpeed * 1.4;
+      screenCfg.twoFingerX = cx;
+      screenCfg.twoFingerY = cy;
+      if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) {
+        wsSend({ type: "scroll", dx, dy });
+      }
+    }
+  }, { passive: false });
+
+  screenStage.addEventListener("touchend", (e) => {
+    if (e.touches.length === 0) {
+      if (!screenCfg.isTwoFinger && screenTouchMoved < 14) {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        handleScreenTap(t.clientX, t.clientY);
+      }
+      screenCfg.isTwoFinger = false;
+    }
+  }, { passive: false });
+
+  screenStage.addEventListener("click", (e) => {
+    // Desktop browser click fallback
+    if (e.pointerType === "touch") return;
+    handleScreenTap(e.clientX, e.clientY);
+  });
 
   // Volume controls
   let volDebounce = null;
@@ -429,8 +620,11 @@
   }, 25000);
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && state.connected) {
-      wsSend({ type: "sync" });
+    if (document.hidden) {
+      stopScreenStream();
+    } else {
+      if (state.connected) wsSend({ type: "sync" });
+      if (currentTab === "screen" && !screenCfg.paused) startScreenStream();
     }
   });
 

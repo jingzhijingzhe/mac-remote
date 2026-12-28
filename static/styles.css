@@ -435,12 +435,107 @@ html, body {
   padding: 4px 8px 10px;
 }
 
+/* Screen Preview Tab */
+#view-screen.active {
+  gap: 10px;
+  overflow: hidden;
+}
+
+.screen-toolbar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.btn-sm-inline {
+  padding: 8px 4px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.btn-sm-inline.active {
+  background: var(--accent-soft);
+  border-color: rgba(10, 132, 255, 0.45);
+  color: #60a5fa;
+}
+
+.screen-stage {
+  flex: 1;
+  min-height: 180px;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+#screen-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.screen-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 9, 11, 0.72);
+  color: var(--text-dim);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.screen-overlay.hidden {
+  display: none;
+}
+
+.screen-ripple {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: rgba(10, 132, 255, 0.28);
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.25s ease-out, opacity 0.25s ease-out;
+}
+
+.screen-ripple.pop {
+  transform: translate(-50%, -50%) scale(1.35);
+  opacity: 0;
+}
+
+.screen-ripple.show {
+  transform: translate(-50%, -50%) scale(0.8);
+  opacity: 1;
+  transition: none;
+}
+
+.screen-tip {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
 /* Bottom Tabbar */
 .tabbar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
-  padding: 8px 16px 2px;
+  padding: 8px 12px 2px;
   border-top: 1px solid var(--border);
   background: rgba(9, 9, 11, 0.92);
 }

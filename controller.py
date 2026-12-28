@@ -176,6 +176,40 @@ class MacController:
             pass
         return x, y
 
+    def _get_main_display_bounds(self) -> tuple[float, float, float, float]:
+        if self.has_quartz:
+            try:
+                b = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
+                return float(b.origin.x), float(b.origin.y), float(b.size.width), float(b.size.height)
+            except Exception:
+                pass
+        return 0.0, 0.0, 1920.0, 1080.0
+
+    def get_normalized_cursor(self) -> tuple[float, float]:
+        x, y = self._get_mouse_pos()
+        ox, oy, w, h = self._get_main_display_bounds()
+        rx = (x - ox) / max(1.0, w)
+        ry = (y - oy) / max(1.0, h)
+        return max(0.0, min(1.0, rx)), max(0.0, min(1.0, ry))
+
+    def move_mouse_abs(self, rx: float, ry: float) -> None:
+        rx = max(0.0, min(1.0, float(rx)))
+        ry = max(0.0, min(1.0, float(ry)))
+        ox, oy, w, h = self._get_main_display_bounds()
+        nx = ox + rx * max(1.0, w - 1.0)
+        ny = oy + ry * max(1.0, h - 1.0)
+        if self.has_quartz:
+            event_type = kCGEventLeftMouseDragged if self._dragging else kCGEventMouseMoved
+            ev = CGEventCreateMouseEvent(None, event_type, CGPointMake(nx, ny), kCGMouseButtonLeft)
+            CGEventPost(kCGHIDEventTap, ev)
+        else:
+            self._mock_x, self._mock_y = nx, ny
+
+    def click_abs(self, rx: float, ry: float, button: str = "left", count: int = 1) -> None:
+        self.move_mouse_abs(rx, ry)
+        time.sleep(0.015)
+        self.click(button=button, count=count)
+
     def move_mouse(self, dx: float, dy: float) -> None:
         x, y = self._get_mouse_pos()
         nx, ny = self._clamp_to_displays(x + dx, y + dy)

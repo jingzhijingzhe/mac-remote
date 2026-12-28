@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import socket
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from controller import MacController
+from screen import capture_jpeg_frame
 
 logging.basicConfig(
     level=logging.INFO,
@@ -134,6 +137,67 @@ async def api_quit_frontmost(pin: Optional[str] = Query(default=None)) -> JSONRe
     return JSONResponse(res)
 
 
+@app.get("/api/screen/snapshot")
+async def api_screen_snapshot(
+    width: int = Query(default=960, ge=320, le=1920),
+    quality: int = Query(default=58, ge=25, le=90),
+    pin: Optional[str] = Query(default=None),
+) -> Response:
+    if not _check_pin(pin):
+        raise HTTPException(status_code=401, detail="PIN 错误")
+    frame = await asyncio.to_thread(
+        capture_jpeg_frame,
+        width=width,
+        quality=quality,
+        mock_label=f"Mac mini · {controller.get_frontmost_app()}",
+        mock_cursor=controller.get_normalized_cursor(),
+    )
+    return Response(
+        content=frame,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/screen/stream")
+async def api_screen_stream(
+    fps: float = Query(default=8.0, ge=1.0, le=20.0),
+    width: int = Query(default=960, ge=320, le=1920),
+    quality: int = Query(default=55, ge=25, le=90),
+    pin: Optional[str] = Query(default=None),
+) -> StreamingResponse:
+    if not _check_pin(pin):
+        raise HTTPException(status_code=401, detail="PIN 错误")
+
+    interval = 1.0 / fps
+
+    async def frame_generator():
+        while True:
+            t0 = time.monotonic()
+            frame = await asyncio.to_thread(
+                capture_jpeg_frame,
+                width=width,
+                quality=quality,
+                mock_label=f"Mac mini · {controller.get_frontmost_app()}",
+                mock_cursor=controller.get_normalized_cursor(),
+            )
+            yield (
+                b"--frame\r\n"
+                b"Content-Type: image/jpeg\r\n"
+                + f"Content-Length: {len(frame)}\r\n\r\n".encode("ascii")
+                + frame
+                + b"\r\n"
+            )
+            elapsed = time.monotonic() - t0
+            await asyncio.sleep(max(0.01, interval - elapsed))
+
+    return StreamingResponse(
+        frame_generator(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket, pin: Optional[str] = Query(default=None)) -> None:
     if not _check_pin(pin):
@@ -150,6 +214,15 @@ async def ws_endpoint(websocket: WebSocket, pin: Optional[str] = Query(default=N
 
             if mtype == "move":
                 controller.move_mouse(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
+            elif mtype == "move_abs":
+                controller.move_mouse_abs(float(msg.get("rx", 0.5)), float(msg.get("ry", 0.5)))
+            elif mtype == "click_abs":
+                controller.click_abs(
+                    float(msg.get("rx", 0.5)),
+                    float(msg.get("ry", 0.5)),
+                    button=str(msg.get("button", "left")),
+                    count=int(msg.get("count", 1)),
+                )
             elif mtype == "scroll":
                 controller.scroll(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
             elif mtype == "click":
