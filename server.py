@@ -145,11 +145,12 @@ async def api_screen_snapshot(
 ) -> Response:
     if not _check_pin(pin):
         raise HTTPException(status_code=401, detail="PIN 错误")
+    label = "Mac mini" if controller.has_quartz else f"Mac mini · {controller.get_frontmost_app()}"
     frame = await asyncio.to_thread(
         capture_jpeg_frame,
         width=width,
         quality=quality,
-        mock_label=f"Mac mini · {controller.get_frontmost_app()}",
+        mock_label=label,
         mock_cursor=controller.get_normalized_cursor(),
     )
     return Response(
@@ -174,11 +175,12 @@ async def api_screen_stream(
     async def frame_generator():
         while True:
             t0 = time.monotonic()
+            label = "Mac mini" if controller.has_quartz else f"Mac mini · {controller.get_frontmost_app()}"
             frame = await asyncio.to_thread(
                 capture_jpeg_frame,
                 width=width,
                 quality=quality,
-                mock_label=f"Mac mini · {controller.get_frontmost_app()}",
+                mock_label=label,
                 mock_cursor=controller.get_normalized_cursor(),
             )
             yield (

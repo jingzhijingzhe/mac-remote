@@ -53,6 +53,17 @@ if IS_MACOS:
 else:
     HAS_QUARTZ = False
 
+if IS_MACOS:
+    try:
+        from AppKit import NSApplicationActivationPolicyRegular, NSWorkspace
+
+        HAS_APPKIT = True
+    except Exception as exc:  # pragma: no cover
+        logger.warning("AppKit unavailable: %s", exc)
+        HAS_APPKIT = False
+else:
+    HAS_APPKIT = False
+
 
 def check_accessibility_trusted() -> bool:
     """Return True if the current process has macOS Accessibility permission."""
@@ -142,17 +153,24 @@ MANAGED_APPS: List[Dict[str, str]] = [
 ]
 
 
-def _run_osascript(script: str) -> str:
+def _run_osascript(script: str, timeout: float = 2.0) -> str:
     if not IS_MACOS:
         return ""
-    res = subprocess.run(
-        ["osascript", "-e", script],
-        capture_output=True,
-        text=True,
-        timeout=5,
-        check=False,
-    )
-    return res.stdout.strip()
+    try:
+        res = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return res.stdout.strip()
+    except subprocess.TimeoutExpired:
+        logger.warning("osascript timed out: %s", script[:80])
+        return ""
+    except Exception as exc:
+        logger.warning("osascript failed: %s", exc)
+        return ""
 
 
 @dataclass
@@ -394,20 +412,44 @@ class MacController:
     def get_frontmost_app(self) -> str:
         if not self.is_macos:
             return self._mock_front_app
-        name = _run_osascript(
-            'tell application "System Events" to get name of first application process whose frontmost is true'
-        )
-        return name or "macOS"
+        if HAS_APPKIT:
+            try:
+                app = NSWorkspace.sharedWorkspace().frontmostApplication()
+                if app and app.localizedName():
+                    return str(app.localizedName())
+            except Exception as exc:
+                logger.warning("NSWorkspace frontmostApplication failed: %s", exc)
+        try:
+            res = subprocess.run(
+                ["lsappinfo", "info", "-only", "name", "-app", "front"],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            out = res.stdout.strip()
+            if "=" in out:
+                return out.split("=", 1)[1].strip().strip('"')
+        except Exception:
+            pass
+        return "macOS"
 
     def get_running_apps(self) -> List[str]:
         if not self.is_macos:
             return list(self._mock_running)
-        out = _run_osascript(
-            'tell application "System Events" to get name of every application process whose background only is false'
-        )
-        if not out:
-            return []
-        return [item.strip() for item in out.split(",") if item.strip()]
+        if HAS_APPKIT:
+            try:
+                apps = NSWorkspace.sharedWorkspace().runningApplications()
+                names: List[str] = []
+                for a in apps:
+                    if a.activationPolicy() == NSApplicationActivationPolicyRegular:
+                        name = a.localizedName()
+                        if name:
+                            names.append(str(name))
+                return names
+            except Exception as exc:
+                logger.warning("NSWorkspace runningApplications failed: %s", exc)
+        return []
 
     def open_app(self, app_name: str) -> Dict[str, object]:
         if not self.is_macos:
@@ -416,7 +458,6 @@ class MacController:
             self._mock_front_app = app_name
             return {"ok": True, "app": app_name}
         subprocess.run(["open", "-a", app_name], capture_output=True, check=False)
-        _run_osascript(f'tell application "{app_name}" to activate')
         return {"ok": True, "app": app_name}
 
     def quit_app(self, app_name: str) -> Dict[str, object]:
@@ -426,7 +467,20 @@ class MacController:
             if self._mock_front_app == app_name:
                 self._mock_front_app = self._mock_running[0] if self._mock_running else "Finder"
             return {"ok": True, "app": app_name}
-        _run_osascript(f'tell application "{app_name}" to quit')
+        if HAS_APPKIT:
+            try:
+                target = app_name.lower()
+                terminated = False
+                for a in NSWorkspace.sharedWorkspace().runningApplications():
+                    name = str(a.localizedName() or "")
+                    if name.lower() == target:
+                        a.terminate()
+                        terminated = True
+                if terminated:
+                    return {"ok": True, "app": app_name}
+            except Exception as exc:
+                logger.warning("NSWorkspace terminate failed: %s", exc)
+        _run_osascript(f'tell application "{app_name}" to quit', timeout=2.0)
         return {"ok": True, "app": app_name}
 
     def quit_frontmost_app(self) -> Dict[str, object]:

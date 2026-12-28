@@ -3,3 +3,4 @@ uvicorn[standard]>=0.32.0
 mss>=9.0.1
 Pillow>=10.4.0
 pyobjc-framework-Quartz>=10.3; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=10.3; sys_platform == "darwin"

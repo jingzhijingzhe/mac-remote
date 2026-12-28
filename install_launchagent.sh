@@ -13,6 +13,9 @@ if [ ! -d "$DIR/.venv" ]; then
 fi
 "$DIR/.venv/bin/pip" install -q -r "$DIR/requirements.txt"
 
+REMOTE_PORT="${REMOTE_PORT:-8765}"
+REMOTE_PIN="${REMOTE_PIN:-}"
+
 cat > "$PLIST_PATH" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -27,6 +30,13 @@ cat > "$PLIST_PATH" <<EOF
   </array>
   <key>WorkingDirectory</key>
   <string>$DIR</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>REMOTE_PORT</key>
+    <string>$REMOTE_PORT</string>
+    <key>REMOTE_PIN</key>
+    <string>$REMOTE_PIN</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
