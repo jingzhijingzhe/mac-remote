@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ if IS_MACOS:
     try:
         import Quartz
         from Quartz import (
+            CGAssociateMouseAndMouseCursorPosition,
             CGEventCreateKeyboardEvent,
             CGEventCreateMouseEvent,
             CGEventCreateScrollWheelEvent,
@@ -26,6 +28,7 @@ if IS_MACOS:
             CGEventSetFlags,
             CGEventSetIntegerValueField,
             CGPointMake,
+            CGWarpMouseCursorPosition,
             kCGEventFlagMaskAlternate,
             kCGEventFlagMaskCommand,
             kCGEventFlagMaskControl,
@@ -49,6 +52,22 @@ if IS_MACOS:
         HAS_QUARTZ = False
 else:
     HAS_QUARTZ = False
+
+
+def check_accessibility_trusted() -> bool:
+    """Return True if the current process has macOS Accessibility permission."""
+    if not IS_MACOS:
+        return True
+    try:
+        import ctypes
+
+        app_services = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+        )
+        app_services.AXIsProcessTrusted.restype = ctypes.c_bool
+        return bool(app_services.AXIsProcessTrusted())
+    except Exception:
+        return True
 
 
 # macOS Virtual Keycodes (ANSI US layout)
@@ -199,8 +218,12 @@ class MacController:
         nx = ox + rx * max(1.0, w - 1.0)
         ny = oy + ry * max(1.0, h - 1.0)
         if self.has_quartz:
+            pt = CGPointMake(nx, ny)
+            if not self._dragging:
+                CGAssociateMouseAndMouseCursorPosition(True)
+                CGWarpMouseCursorPosition(pt)
             event_type = kCGEventLeftMouseDragged if self._dragging else kCGEventMouseMoved
-            ev = CGEventCreateMouseEvent(None, event_type, CGPointMake(nx, ny), kCGMouseButtonLeft)
+            ev = CGEventCreateMouseEvent(None, event_type, pt, kCGMouseButtonLeft)
             CGEventPost(kCGHIDEventTap, ev)
         else:
             self._mock_x, self._mock_y = nx, ny
@@ -214,8 +237,12 @@ class MacController:
         x, y = self._get_mouse_pos()
         nx, ny = self._clamp_to_displays(x + dx, y + dy)
         if self.has_quartz:
+            pt = CGPointMake(nx, ny)
+            if not self._dragging:
+                CGAssociateMouseAndMouseCursorPosition(True)
+                CGWarpMouseCursorPosition(pt)
             event_type = kCGEventLeftMouseDragged if self._dragging else kCGEventMouseMoved
-            ev = CGEventCreateMouseEvent(None, event_type, CGPointMake(nx, ny), kCGMouseButtonLeft)
+            ev = CGEventCreateMouseEvent(None, event_type, pt, kCGMouseButtonLeft)
             CGEventPost(kCGHIDEventTap, ev)
         else:
             self._mock_x, self._mock_y = nx, ny
@@ -422,6 +449,9 @@ class MacController:
         return {
             "platform": sys.platform,
             "mock_mode": not self.has_quartz,
+            "has_quartz": self.has_quartz,
+            "accessibility_trusted": check_accessibility_trusted(),
+            "executable_realpath": os.path.realpath(sys.executable),
             "frontmost_app": self.get_frontmost_app(),
             "volume": vol["volume"],
             "muted": vol["muted"],

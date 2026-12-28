@@ -80,6 +80,16 @@
       state.apps = data.apps;
       renderApps();
     }
+    const banner = $("#perm-banner");
+    if (banner) {
+      if (data.accessibility_trusted === false) {
+        const exe = data.executable_realpath || "Python";
+        banner.textContent = `⚠ 缺少 macOS「辅助功能」权限，鼠标/键盘无法生效。请在 Mac 系统设置 → 隐私与安全性 → 辅助功能 中添加并勾选：${exe}（勾选后重启服务）`;
+        banner.style.display = "block";
+      } else {
+        banner.style.display = "none";
+      }
+    }
   }
 
   function renderApps() {
